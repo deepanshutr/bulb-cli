@@ -52,6 +52,7 @@ func TestPublicAPIContract(t *testing.T) {
 	var _ func(context.Context, string, multiplex.Op) (multiplex.BroadcastResult, error) = m.Op
 	var _ func(context.Context, string, string, int, multiplex.OnboardOpts) (multiplex.OnboardResult, error) = m.Onboard
 	var _ func() *groups.Store = m.Groups
+	var _ func(func(context.Context) ([]string, error)) = m.SetScanFn
 
 	// groups sub-package
 	var _ groups.Store

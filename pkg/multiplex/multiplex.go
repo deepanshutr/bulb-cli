@@ -292,6 +292,13 @@ func (m *Multiplexer) Groups() *groups.Store {
 // tests can redirect it.
 var stderr io.Writer = os.Stderr
 
+// SetScanFn overrides the Wi-Fi SSID scanner used by Onboard. It exists so a
+// host without nmcli, or a test, can supply SSIDs directly. Part of the pinned
+// public API.
+func (m *Multiplexer) SetScanFn(fn func(context.Context) ([]string, error)) {
+	m.scanFn = fn
+}
+
 // asInt coerces a JSON-decoded number (float64) or int into an int.
 func asInt(v any) int {
 	switch n := v.(type) {

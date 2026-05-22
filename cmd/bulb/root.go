@@ -199,6 +199,8 @@ func newRoot() *cobra.Command {
 		newGroupCmd(),
 		newZoneCmd(),
 		newRoomCmd(),
+		newOnboardCmd(),
+		newMigrateCmd(),
 	)
 	return root
 }
