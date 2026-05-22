@@ -21,6 +21,7 @@ type Multiplexer struct {
 	cache   *ownerCache
 	groups  *groups.Store
 	gOnce   sync.Once
+	scanFn  func(context.Context) ([]string, error) // Wi-Fi SSID scanner; injectable for tests
 }
 
 // New builds a Multiplexer over the given protocol->URL map.
@@ -29,7 +30,11 @@ func New(urls DaemonURLs) *Multiplexer {
 	for proto, url := range urls {
 		clients[proto] = newDaemonClient(proto, url)
 	}
-	return &Multiplexer{clients: clients, cache: newOwnerCache(time.Now)}
+	return &Multiplexer{
+		clients: clients,
+		cache:   newOwnerCache(time.Now),
+		scanFn:  scanWiFiSSIDs,
+	}
 }
 
 // protocolsSorted returns daemon protocol names in a stable order so merged
@@ -267,21 +272,6 @@ func (m *Multiplexer) Scenes(ctx context.Context) (ScenesResult, error) {
 	return out, nil
 }
 
-// Op dispatches an operation to target. target may be a MAC/IP/name,
-// "", "_default", "all", or a group token ("home", "zone:X", "room:X").
-// This is a stub implementation; the broadcast and group paths are completed
-// in Tasks 8-10.
-func (m *Multiplexer) Op(ctx context.Context, target string, op Op) (BroadcastResult, error) {
-	_ = isGroupToken(target)
-	_ = isIPv4("")
-	return BroadcastResult{}, fmt.Errorf("Op: not yet implemented")
-}
-
-// Onboard triggers unified Wi-Fi onboarding across applicable daemons.
-// This is a stub implementation; the full onboard path is completed in Task 11.
-func (m *Multiplexer) Onboard(ctx context.Context, ssid, password string, timeoutS int, opts OnboardOpts) (OnboardResult, error) {
-	return OnboardResult{}, fmt.Errorf("Onboard: not yet implemented")
-}
 
 // Groups returns the lazily-loaded group hierarchy handle. The store is loaded
 // once on first access; a load failure yields the empty default store so

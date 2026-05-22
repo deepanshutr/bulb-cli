@@ -76,3 +76,6 @@ func DefaultProtocol() string {
 	}
 	return "wiz"
 }
+
+// osGetenv is os.Getenv behind a var so tests can stub env reads if needed.
+var osGetenv = os.Getenv
