@@ -1,0 +1,7 @@
+*.test
+*.out
+/bulb
+/dist/
+.vscode/
+.idea/
+.DS_Store
