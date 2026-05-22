@@ -4,10 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -60,12 +58,6 @@ func isMAC(s string) bool {
 		}
 	}
 	return true
-}
-
-// isIPv4 reports whether s parses as an IPv4 address.
-func isIPv4(s string) bool {
-	ip := net.ParseIP(s)
-	return ip != nil && ip.To4() != nil
 }
 
 // resolveOwner returns the daemon that owns target, probing all daemons in
@@ -151,13 +143,6 @@ func (m *Multiplexer) Rename(ctx context.Context, target, newName string) (Bulb,
 		return Bulb{}, err
 	}
 	return c.rename(ctx, target, newName)
-}
-
-// isGroupToken reports whether target is a group/broadcast keyword the
-// multiplexer expands itself rather than sending to a daemon.
-func isGroupToken(target string) bool {
-	return target == "all" || target == "home" ||
-		strings.HasPrefix(target, "zone:") || strings.HasPrefix(target, "room:")
 }
 
 // classifyErr converts a daemon call error into a DaemonError. Status is 0 for

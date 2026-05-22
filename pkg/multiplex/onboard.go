@@ -118,9 +118,7 @@ func (m *Multiplexer) Onboard(ctx context.Context, ssid, password string,
 			errByProto[r.proto] = classifyErr(r.proto, r.err)
 			continue
 		}
-		for _, o := range parseOnboarded(r.body, r.proto) {
-			onboardedByProto[r.proto] = append(onboardedByProto[r.proto], o)
-		}
+		onboardedByProto[r.proto] = append(onboardedByProto[r.proto], parseOnboarded(r.body, r.proto)...)
 	}
 
 	for _, proto := range m.protocolsSorted() {
