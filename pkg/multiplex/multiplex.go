@@ -3,7 +3,9 @@ package multiplex
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -281,17 +283,24 @@ func (m *Multiplexer) Onboard(ctx context.Context, ssid, password string, timeou
 	return OnboardResult{}, fmt.Errorf("Onboard: not yet implemented")
 }
 
-// Groups returns the lazily-loaded group store.
+// Groups returns the lazily-loaded group hierarchy handle. The store is loaded
+// once on first access; a load failure yields the empty default store so
+// callers never get a nil handle.
 func (m *Multiplexer) Groups() *groups.Store {
 	m.gOnce.Do(func() {
 		s, err := groups.Load()
 		if err != nil {
+			fmt.Fprintf(stderr, "warning: groups.json load failed (%v); using empty hierarchy\n", err)
 			s = &groups.Store{Home: "Home", Zones: []string{}, Rooms: map[string]groups.Room{}}
 		}
 		m.groups = s
 	})
 	return m.groups
 }
+
+// stderr is the sink for non-fatal multiplexer warnings; a package var so
+// tests can redirect it.
+var stderr io.Writer = os.Stderr
 
 // asInt coerces a JSON-decoded number (float64) or int into an int.
 func asInt(v any) int {
