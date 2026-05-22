@@ -196,6 +196,9 @@ func newRoot() *cobra.Command {
 				return printJSON(cmd, res)
 			},
 		},
+		newGroupCmd(),
+		newZoneCmd(),
+		newRoomCmd(),
 	)
 	return root
 }
