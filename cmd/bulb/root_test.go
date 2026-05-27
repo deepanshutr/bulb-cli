@@ -38,6 +38,10 @@ func TestCLI_List(t *testing.T) {
 func TestCLI_On_SingleTarget(t *testing.T) {
 	var path string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/bulbs" && r.Method == "GET" {
+			_, _ = w.Write([]byte(`{"bulbs":[{"mac":"d8a0118dc5c3"}]}`))
+			return
+		}
 		path = r.URL.Path
 		_, _ = w.Write([]byte(`{}`))
 	}))
@@ -55,6 +59,10 @@ func TestCLI_On_SingleTarget(t *testing.T) {
 func TestCLI_Temp_ParsesArg(t *testing.T) {
 	var body string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/bulbs" && r.Method == "GET" {
+			_, _ = w.Write([]byte(`{"bulbs":[{"mac":"d8a0118dc5c3"}]}`))
+			return
+		}
 		b := make([]byte, r.ContentLength)
 		_, _ = r.Body.Read(b)
 		body = string(b)
@@ -75,13 +83,17 @@ func TestCLI_Name_RenamesAndPrints(t *testing.T) {
 	var path, method string
 	var body string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/bulbs" && r.Method == "GET" {
+			_, _ = w.Write([]byte(`{"bulbs":[{"mac":"d8a0118dc5c3","name":"old","ip":"10.0.0.1"}]}`))
+			return
+		}
 		if r.Method == "POST" {
 			method, path = r.Method, r.URL.Path
 			b := make([]byte, r.ContentLength)
 			_, _ = r.Body.Read(b)
 			body = string(b)
 		}
-		// answer the GET probe and the POST rename with the updated bulb entry
+		// answer the POST rename with the updated bulb entry
 		_, _ = w.Write([]byte(`{"mac":"d8a0118dc5c3","name":"bedroom","ip":"10.0.0.1"}`))
 	}))
 	defer srv.Close()

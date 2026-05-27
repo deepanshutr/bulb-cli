@@ -60,11 +60,18 @@ func isMAC(s string) bool {
 	return true
 }
 
-// resolveOwner returns the daemon that owns target, probing all daemons in
-// parallel on a cache miss and caching the winner for 60s. target must be a
-// MAC, IPv4, or friendly name (NOT "", "_default", "all", or a group token).
+// resolveOwner returns the daemon that owns target, probing all daemons'
+// /bulbs registries in parallel on a cache miss and caching the winner for
+// 60s. target must be a MAC, IPv4, or friendly name (NOT "", "_default",
+// "all", or a group token).
+//
+// Resolution is registry-only: each daemon's GET /bulbs is a fast, in-process
+// lookup, whereas GET /bulb/{mac} does a live UDP round-trip and hangs ~9s
+// per offline bulb. Owner-lookup must stay fast regardless of bulb power
+// state, so we never use the live probe here.
 func (m *Multiplexer) resolveOwner(ctx context.Context, target string) (*daemonClient, error) {
-	if isMAC(target) {
+	targetIsMAC := isMAC(target)
+	if targetIsMAC {
 		if owner, ok := m.cache.get(target); ok {
 			if c := m.clients[owner]; c != nil {
 				return c, nil
@@ -73,26 +80,47 @@ func (m *Multiplexer) resolveOwner(ctx context.Context, target string) (*daemonC
 	}
 	type hit struct {
 		proto string
+		bulbs []Bulb
 		err   error
 	}
 	results := make(chan hit, len(m.clients))
 	for proto, c := range m.clients {
 		go func(proto string, c *daemonClient) {
-			_, err := c.state(ctx, target)
-			results <- hit{proto: proto, err: err}
+			bs, err := c.list(ctx)
+			results <- hit{proto: proto, bulbs: bs, err: err}
 		}(proto, c)
 	}
-	var owner string
+	byProto := make(map[string][]Bulb, len(m.clients))
 	for range m.clients {
 		h := <-results
-		if h.err == nil && owner == "" {
-			owner = h.proto
+		if h.err == nil {
+			byProto[h.proto] = h.bulbs
+		}
+	}
+
+	targetN := normalizeMAC(target)
+	var owner string
+	for _, p := range m.protocolsSorted() {
+		for _, b := range byProto[p] {
+			match := false
+			if targetIsMAC {
+				match = normalizeMAC(b.MAC) == targetN
+			} else {
+				match = b.IP == target || b.Name == target
+			}
+			if match {
+				owner = p
+				break
+			}
+		}
+		if owner != "" {
+			break
 		}
 	}
 	if owner == "" {
 		return nil, fmt.Errorf("no bulb matches %q across any daemon", target)
 	}
-	if isMAC(target) {
+	if targetIsMAC {
 		m.cache.put(target, owner)
 	}
 	return m.clients[owner], nil

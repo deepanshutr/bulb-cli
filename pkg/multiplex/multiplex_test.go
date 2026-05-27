@@ -10,13 +10,17 @@ import (
 	"testing"
 )
 
-// fakeDaemon spins up an httptest server that knows one bulb MAC.
+// fakeDaemon spins up an httptest server that knows one bulb MAC. It serves
+// GET /bulbs (registry — used by resolveOwner), GET /bulb/{mac} (live state),
+// and POST /bulb/{mac}/{op}. Unknown MACs 404.
 func fakeDaemon(t *testing.T, knownMAC string) (*httptest.Server, *int32) {
 	t.Helper()
 	var hits int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddInt32(&hits, 1)
 		switch {
+		case r.URL.Path == "/bulbs" && r.Method == "GET":
+			_, _ = w.Write([]byte(`{"bulbs":[{"mac":"` + knownMAC + `"}]}`))
 		case strings.HasPrefix(r.URL.Path, "/bulb/") && r.Method == "GET":
 			target := strings.TrimPrefix(r.URL.Path, "/bulb/")
 			if normalizeMAC(target) == normalizeMAC(knownMAC) {
@@ -112,8 +116,11 @@ func TestMultiplexer_State_Default(t *testing.T) {
 func TestMultiplexer_Rename_ResolvesAndPosts(t *testing.T) {
 	var path, method string
 	var body map[string]any
-	// the GET probe and the POST rename hit the same server; a known MAC.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/bulbs" && r.Method == "GET" {
+			_, _ = w.Write([]byte(`{"bulbs":[{"mac":"d8a0118dc5c3","name":"old","ip":"10.0.0.1"}]}`))
+			return
+		}
 		if r.Method == "POST" {
 			method, path = r.Method, r.URL.Path
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -162,5 +169,79 @@ func TestMultiplexer_Rename_NotFoundAnywhere(t *testing.T) {
 	_, err := m.Rename(context.Background(), "ffffffffffff", "x")
 	if err == nil {
 		t.Fatal("expected error when no daemon owns the MAC")
+	}
+}
+
+// TestMultiplexer_ResolveOwner_UsesListNotLiveProbe pins the behavior that
+// owner resolution is registry-only (GET /bulbs), never a live per-bulb probe
+// (GET /bulb/{mac}). The daemons' /bulb/{mac} handler does a UDP round-trip to
+// the bulb and hangs ~9s when the bulb is offline; resolving via the listing
+// keeps owner-lookup fast regardless of bulb power state.
+func TestMultiplexer_ResolveOwner_UsesListNotLiveProbe(t *testing.T) {
+	var liveProbes int32
+	wiz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/bulbs" && r.Method == "GET":
+			_, _ = w.Write([]byte(
+				`{"bulbs":[{"mac":"d8a0118dc5c3","ip":"192.168.1.13","name":"bulb-1"}]}`))
+		case strings.HasPrefix(r.URL.Path, "/bulb/") && r.Method == "GET":
+			atomic.AddInt32(&liveProbes, 1)
+			w.WriteHeader(500)
+			_, _ = w.Write([]byte(`{"detail":"bulb offline"}`))
+		case strings.HasPrefix(r.URL.Path, "/bulb/") && r.Method == "POST":
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	t.Cleanup(wiz.Close)
+	yee := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/bulbs" && r.Method == "GET" {
+			_, _ = w.Write([]byte(`{"bulbs":[]}`))
+			return
+		}
+		w.WriteHeader(404)
+	}))
+	t.Cleanup(yee.Close)
+
+	m := New(DaemonURLs{"wiz": wiz.URL, "yeelight": yee.URL})
+	res, err := m.Op(context.Background(), "d8a0118dc5c3", OpOn())
+	if err != nil {
+		t.Fatalf("Op on a registered-but-offline bulb must resolve via /bulbs: %v", err)
+	}
+	if res.Total != 1 || res.OK != 1 {
+		t.Fatalf("expected dispatch to succeed (resolve via listing + POST op): %+v", res)
+	}
+	if got := atomic.LoadInt32(&liveProbes); got != 0 {
+		t.Fatalf("resolveOwner must not call GET /bulb/{mac}; got %d live probes", got)
+	}
+}
+
+// TestMultiplexer_ResolveOwner_ByIPAndName covers the two non-MAC target forms
+// the package's doc.go advertises: an IPv4 string or a friendly bulb name.
+// Both must match a daemon by the entry in its /bulbs listing.
+func TestMultiplexer_ResolveOwner_ByIPAndName(t *testing.T) {
+	wiz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/bulbs" && r.Method == "GET" {
+			_, _ = w.Write([]byte(
+				`{"bulbs":[{"mac":"d8a0118dc5c3","ip":"192.168.1.13","name":"kitchen"}]}`))
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/bulb/") && r.Method == "POST" {
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		w.WriteHeader(404)
+	}))
+	t.Cleanup(wiz.Close)
+	m := New(DaemonURLs{"wiz": wiz.URL})
+	for _, target := range []string{"192.168.1.13", "kitchen"} {
+		res, err := m.Op(context.Background(), target, OpOn())
+		if err != nil {
+			t.Fatalf("resolve by %q: %v", target, err)
+		}
+		if res.Total != 1 || res.OK != 1 {
+			t.Fatalf("resolve by %q expected OK=1: %+v", target, res)
+		}
 	}
 }

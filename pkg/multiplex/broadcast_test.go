@@ -10,16 +10,26 @@ import (
 	"testing"
 )
 
-// broadcastDaemon answers /bulb/all/{op} with a fixed result, and
-// /bulb/{mac}/{op} with success for MACs in its set.
+// broadcastDaemon answers /bulb/all/{op} with a fixed result, /bulbs with the
+// registry of macs, and /bulb/{mac}/{op} with success for MACs in its set.
 func broadcastDaemon(t *testing.T, proto string, allResult string, macs ...string) *httptest.Server {
 	t.Helper()
 	set := map[string]bool{}
 	for _, m := range macs {
 		set[normalizeMAC(m)] = true
 	}
+	bulbsBody := `{"bulbs":[`
+	for i, m := range macs {
+		if i > 0 {
+			bulbsBody += ","
+		}
+		bulbsBody += `{"mac":"` + m + `"}`
+	}
+	bulbsBody += `]}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.URL.Path == "/bulbs" && r.Method == "GET":
+			_, _ = w.Write([]byte(bulbsBody))
 		case strings.HasPrefix(r.URL.Path, "/bulb/all/"):
 			_, _ = w.Write([]byte(allResult))
 		case strings.HasPrefix(r.URL.Path, "/bulb/") && r.Method == "GET":
@@ -98,7 +108,11 @@ func TestMultiplexer_Op_SingleMAC(t *testing.T) {
 	var hits int32
 	wiz := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddInt32(&hits, 1)
-		_, _ = w.Write([]byte(`{"mac":"d8a0118dc5c3"}`)) // 200 for GET probe + POST op
+		if r.URL.Path == "/bulbs" && r.Method == "GET" {
+			_, _ = w.Write([]byte(`{"bulbs":[{"mac":"d8a0118dc5c3"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"mac":"d8a0118dc5c3"}`))
 	}))
 	defer wiz.Close()
 	m := New(DaemonURLs{"wiz": wiz.URL})
